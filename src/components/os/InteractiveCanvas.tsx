@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useMemo } from "react";
 import {
   Bot,
   Workflow,
@@ -11,66 +11,9 @@ import {
   Sparkles
 } from "lucide-react";
 import NodeInspector, { type CanvasNodeData } from "./NodeInspector";
+import { useAgents } from "@/context/AgentContext";
 
-const initialNodes: CanvasNodeData[] = [
-  {
-    id: "rupert",
-    title: "Rupert (Lead Agent)",
-    subtitle: "Code & Architecture Agent",
-    type: "agent",
-    status: "active",
-    description: "Orchestrates technical architecture, code synthesis, and automated unit testing across GitHub repositories.",
-    model: "Claude 3.7 Sonnet",
-    tokensUsed: "12.8k tokens",
-    lastExecution: "2s ago",
-    x: 100,
-    y: 120,
-    inputs: ["engram-memory", "github-repo"],
-    outputs: ["n8n-pipeline", "synthesizer"],
-    logs: [
-      "[14:22:01] Rupert initialized with repo context.",
-      "[14:22:03] Parsing abstract syntax trees...",
-      "[14:22:05] Code patch validated against test suite."
-    ]
-  },
-  {
-    id: "revora",
-    title: "Revora (Research Agent)",
-    subtitle: "Market & Web Intelligence",
-    type: "agent",
-    status: "active",
-    description: "Crawls web docs, extracts competitor signals, and summarizes API documentation into vector memory.",
-    model: "GPT-4o",
-    tokensUsed: "8.4k tokens",
-    lastExecution: "45s ago",
-    x: 100,
-    y: 380,
-    inputs: ["engram-memory"],
-    outputs: ["synthesizer", "hustle-guide"],
-    logs: [
-      "[14:21:10] Revora starting web search pipeline...",
-      "[14:21:15] Embedded 42 research document vectors."
-    ]
-  },
-  {
-    id: "hustle-guide",
-    title: "Hustle Field Guide",
-    subtitle: "Growth & Strategy Engine",
-    type: "agent",
-    status: "idle",
-    description: "Translates product specs into actionable GTM checklists, user onboarding sequences, and metric goals.",
-    model: "DeepSeek R1",
-    tokensUsed: "5.1k tokens",
-    lastExecution: "3m ago",
-    x: 480,
-    y: 420,
-    inputs: ["revora"],
-    outputs: ["synthesizer"],
-    logs: [
-      "[14:18:00] Playbook generated for launch campaign.",
-      "[14:18:02] Sent metrics notification to Slack."
-    ]
-  },
+const staticAuxNodes: CanvasNodeData[] = [
   {
     id: "n8n-pipeline",
     title: "n8n Automation Engine",
@@ -134,13 +77,13 @@ const initialNodes: CanvasNodeData[] = [
     subtitle: "Output & Exec Result Hub",
     type: "output",
     status: "active",
-    description: "Consolidates outputs from Rupert, Revora, and n8n into unified dashboard reports and release notes.",
+    description: "Consolidates outputs from connected AI agents into unified dashboard reports and release notes.",
     model: "Handsfree Core Sync",
     tokensUsed: "98% accuracy",
     lastExecution: "1s ago",
     x: 840,
     y: 380,
-    inputs: ["rupert", "revora", "hustle-guide", "n8n-pipeline"],
+    inputs: ["rupert", "revora"],
     outputs: [],
     logs: [
       "[14:22:06] Consolidated report generated.",
@@ -150,7 +93,8 @@ const initialNodes: CanvasNodeData[] = [
 ];
 
 export default function InteractiveCanvas() {
-  const [nodes, setNodes] = useState<CanvasNodeData[]>(initialNodes);
+  const { agents, executeAgentTask, updateAgentPosition } = useAgents();
+
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>("rupert");
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -159,24 +103,59 @@ export default function InteractiveCanvas() {
 
   const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [localAuxNodes, setLocalAuxNodes] = useState<CanvasNodeData[]>(staticAuxNodes);
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Connection definitions for SVG lines
-  const connections = [
-    { from: "engram-memory", to: "rupert" },
-    { from: "engram-memory", to: "revora" },
-    { from: "github-repo", to: "rupert" },
-    { from: "rupert", to: "n8n-pipeline" },
-    { from: "rupert", to: "synthesizer" },
-    { from: "revora", to: "synthesizer" },
-    { from: "revora", to: "hustle-guide" },
-    { from: "hustle-guide", to: "synthesizer" },
-    { from: "n8n-pipeline", to: "github-repo" },
-    { from: "n8n-pipeline", to: "synthesizer" }
-  ];
+  // Combine dynamic agent nodes from AgentContext with aux nodes
+  const nodes: CanvasNodeData[] = useMemo(() => {
+    const agentNodes: CanvasNodeData[] = agents.map((ag) => {
+      const logs = (ag.executionHistory || []).map(
+        (h) => `[${h.timestamp}] Task: ${h.task} -> ${h.status === "success" ? "Output: " + h.response.slice(0, 50) : "Error: " + (h.error || "")}`
+      );
+      if (logs.length === 0) {
+        logs.push(`[${ag.lastTested || "Init"}] Provider: ${ag.provider} | Status: ${ag.status}`);
+      }
 
-  // Dragging node handler
+      return {
+        id: ag.id,
+        title: `${ag.name} (${ag.provider})`,
+        subtitle: ag.role,
+        type: "agent",
+        status: ag.status === "Connected" ? "active" : ag.status === "Testing" ? "running" : "idle",
+        description: ag.description,
+        model: ag.model,
+        tokensUsed: ag.contextLength,
+        lastExecution: ag.lastTested || "Standby",
+        x: ag.x,
+        y: ag.y,
+        inputs: ["engram-memory"],
+        outputs: ["synthesizer"],
+        logs
+      };
+    });
+
+    return [...agentNodes, ...localAuxNodes];
+  }, [agents, localAuxNodes]);
+
+  // Generate dynamic connections between memory, agents, workflow, and output nodes
+  const connections = useMemo(() => {
+    const connList: { from: string; to: string }[] = [
+      { from: "github-repo", to: "n8n-pipeline" },
+      { from: "n8n-pipeline", to: "synthesizer" }
+    ];
+
+    agents.forEach((ag) => {
+      connList.push({ from: "engram-memory", to: ag.id });
+      connList.push({ from: ag.id, to: "synthesizer" });
+      if (ag.provider === "n8n") {
+        connList.push({ from: ag.id, to: "n8n-pipeline" });
+      }
+    });
+
+    return connList;
+  }, [agents]);
+
   const handleNodeMouseDown = (e: React.MouseEvent, nodeId: string) => {
     e.stopPropagation();
     setSelectedNodeId(nodeId);
@@ -190,7 +169,6 @@ export default function InteractiveCanvas() {
     }
   };
 
-  // Canvas pan handler
   const handleCanvasMouseDown = (e: React.MouseEvent) => {
     if (e.target === canvasRef.current || (e.target as HTMLElement).id === "canvas-bg") {
       setIsPanning(true);
@@ -200,11 +178,16 @@ export default function InteractiveCanvas() {
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (draggingNodeId) {
-      const newX = (e.clientX - pan.x) / zoom - dragOffset.x;
-      const newY = (e.clientY - pan.y) / zoom - dragOffset.y;
-      setNodes((prev) =>
-        prev.map((n) => (n.id === draggingNodeId ? { ...n, x: Math.max(10, newX), y: Math.max(10, newY) } : n))
-      );
+      const newX = Math.max(10, (e.clientX - pan.x) / zoom - dragOffset.x);
+      const newY = Math.max(10, (e.clientY - pan.y) / zoom - dragOffset.y);
+
+      if (agents.some((a) => a.id === draggingNodeId)) {
+        updateAgentPosition(draggingNodeId, newX, newY);
+      } else {
+        setLocalAuxNodes((prev) =>
+          prev.map((n) => (n.id === draggingNodeId ? { ...n, x: newX, y: newY } : n))
+        );
+      }
     } else if (isPanning) {
       setPan({
         x: e.clientX - panStart.x,
@@ -218,31 +201,28 @@ export default function InteractiveCanvas() {
     setIsPanning(false);
   };
 
-  // Node triggers
-  const handleTriggerNode = (id: string) => {
-    const timestamp = new Date().toLocaleTimeString();
-    setNodes((prev) =>
-      prev.map((n) =>
-        n.id === id
-          ? {
-              ...n,
-              status: "running",
-              lastExecution: "Just now",
-              logs: [
-                ...(n.logs || []),
-                `[${timestamp}] User triggered manual agent execution.`,
-                `[${timestamp}] Executed prompt step successfully.`
-              ]
-            }
-          : n
-      )
-    );
-
-    setTimeout(() => {
-      setNodes((prev) =>
-        prev.map((n) => (n.id === id ? { ...n, status: "active" } : n))
+  const handleTriggerNode = async (id: string) => {
+    const agentObj = agents.find((a) => a.id === id);
+    if (agentObj) {
+      await executeAgentTask(id, `Automated trigger execution on interactive canvas for ${agentObj.name}`);
+    } else {
+      setLocalAuxNodes((prev) =>
+        prev.map((n) =>
+          n.id === id
+            ? {
+                ...n,
+                status: "running",
+                logs: [...(n.logs || []), `[${new Date().toLocaleTimeString()}] Pipeline triggered manually.`]
+              }
+            : n
+        )
       );
-    }, 1500);
+      setTimeout(() => {
+        setLocalAuxNodes((prev) =>
+          prev.map((n) => (n.id === id ? { ...n, status: "active" } : n))
+        );
+      }, 1200);
+    }
   };
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId) || null;
@@ -277,24 +257,18 @@ export default function InteractiveCanvas() {
         <div className="h-4 w-px bg-border mx-1" />
         <button
           onClick={() => {
-            const timestamp = new Date().toLocaleTimeString();
-            setNodes((prev) =>
-              prev.map((n) => ({
-                ...n,
-                status: "active",
-                lastExecution: "Just now",
-                logs: [...(n.logs || []), `[${timestamp}] Batch pipeline executed across active topology.`]
-              }))
-            );
+            agents.forEach((a) => {
+              executeAgentTask(a.id, "Batch execution across canvas topology");
+            });
           }}
           className="flex items-center space-x-1.5 bg-foreground hover:bg-muted-foreground text-background px-2.5 py-1 font-mono text-xs font-medium uppercase tracking-wider transition-colors"
         >
           <Play className="w-3 h-3 fill-current" />
-          <span>Trigger All Agents</span>
+          <span>Execute All Canvas Agents</span>
         </button>
       </div>
 
-      {/* Canvas Area */}
+      {/* Canvas Workspace Area */}
       <div
         id="canvas-bg"
         ref={canvasRef}
@@ -308,15 +282,14 @@ export default function InteractiveCanvas() {
           backgroundPosition: `${pan.x}px ${pan.y}px`
         }}
       >
-        {/* Main Pan / Zoom Transform Container */}
         <div
           className="absolute inset-0 origin-top-left transition-transform duration-75"
           style={{
             transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
           }}
         >
-          {/* SVG Connection Lines */}
-          <svg className="absolute inset-0 w-[2400px] h-[1800px] pointer-events-none z-0">
+          {/* SVG Canvas Topology Connection Lines */}
+          <svg className="absolute inset-0 w-[3000px] h-[2200px] pointer-events-none z-0">
             <defs>
               <linearGradient id="edge-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
                 <stop offset="0%" stopColor="#4fe895" stopOpacity="0.8" />
@@ -336,7 +309,6 @@ export default function InteractiveCanvas() {
               const toNode = nodes.find((n) => n.id === conn.to);
               if (!fromNode || !toNode) return null;
 
-              // Node dimensions approx 240x120
               const startX = fromNode.x + 240;
               const startY = fromNode.y + 60;
               const endX = toNode.x;
@@ -344,17 +316,11 @@ export default function InteractiveCanvas() {
 
               const dx = endX - startX;
               const controlOffset = Math.max(60, Math.abs(dx) * 0.5);
-
               const path = `M ${startX} ${startY} C ${startX + controlOffset} ${startY}, ${endX - controlOffset} ${endY}, ${endX} ${endY}`;
 
               return (
-                <g key={idx}>
-                  <path
-                    d={path}
-                    fill="none"
-                    stroke="#232c27"
-                    strokeWidth="3"
-                  />
+                <g key={`${conn.from}-${conn.to}-${idx}`}>
+                  <path d={path} fill="none" stroke="#232c27" strokeWidth="3" />
                   <path
                     d={path}
                     fill="none"
@@ -364,7 +330,6 @@ export default function InteractiveCanvas() {
                     className="animate-pulse"
                     filter="url(#glow)"
                   />
-                  {/* Flowing animated dot along path */}
                   <circle r="3" fill="#4fe895">
                     <animateMotion path={path} dur={`${3 + (idx % 3)}s`} repeatCount="indefinite" />
                   </circle>
@@ -373,7 +338,7 @@ export default function InteractiveCanvas() {
             })}
           </svg>
 
-          {/* Draggable Nodes */}
+          {/* Connected Agent & Pipeline Draggable Nodes */}
           {nodes.map((node) => {
             const isSelected = selectedNodeId === node.id;
             const isRunning = node.status === "running";
@@ -395,7 +360,7 @@ export default function InteractiveCanvas() {
                 {/* Node Header */}
                 <div className="flex items-center justify-between border-b border-border pb-2.5 mb-2.5">
                   <div className="flex items-center space-x-2 truncate">
-                    <div className="p-1.5 bg-muted text-accent">
+                    <div className="p-1.5 bg-muted text-accent border border-border">
                       {node.type === "agent" && <Bot className="w-4 h-4" />}
                       {node.type === "workflow" && <Workflow className="w-4 h-4" />}
                       {node.type === "memory" && <Brain className="w-4 h-4" />}
@@ -408,12 +373,14 @@ export default function InteractiveCanvas() {
                     </div>
                   </div>
 
-                  {/* Status indicator badge */}
+                  {/* Status Badge */}
                   <span
                     className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider border ${
                       isRunning
                         ? "bg-amber-950/60 text-amber-400 border-amber-800 animate-pulse"
-                        : "bg-accent/10 text-accent border-accent/30"
+                        : node.status === "active"
+                        ? "bg-accent/10 text-accent border-accent/30"
+                        : "bg-muted text-muted-foreground border-border"
                     }`}
                   >
                     <span className="w-1.5 h-1.5 bg-current mr-1" />
@@ -421,12 +388,12 @@ export default function InteractiveCanvas() {
                   </span>
                 </div>
 
-                {/* Body snippet */}
+                {/* Body description */}
                 <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed mb-3">
                   {node.description}
                 </p>
 
-                {/* Footer metadata */}
+                {/* Node Footer */}
                 <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground pt-2 border-t border-border">
                   <span className="truncate text-accent">{node.model || "Core Engine"}</span>
                   <button
@@ -446,14 +413,18 @@ export default function InteractiveCanvas() {
         </div>
       </div>
 
-      {/* Right side Context Inspector */}
+      {/* Right side Inspector */}
       {selectedNode && (
         <NodeInspector
           node={selectedNode}
           onClose={() => setSelectedNodeId(null)}
-          onUpdateNode={(updated) =>
-            setNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)))
-          }
+          onUpdateNode={(updated) => {
+            if (agents.some((a) => a.id === updated.id)) {
+              updateAgentPosition(updated.id, updated.x, updated.y);
+            } else {
+              setLocalAuxNodes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+            }
+          }}
           onTriggerNode={handleTriggerNode}
         />
       )}
