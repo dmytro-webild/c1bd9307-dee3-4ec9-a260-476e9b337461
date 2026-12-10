@@ -1,25 +1,46 @@
 import { useState } from "react";
 import OSShell from "@/components/os/OSShell";
+import { useAgents } from "@/context/AgentContext";
 import {
   Settings,
   Sliders,
   Command,
   Save,
-  Check
+  Check,
+  Type,
+  Sparkles
 } from "lucide-react";
+import NameWipeLoader from "@/components/showcase/NameWipeLoader";
 
 export default function SettingsPage() {
+  const { businessName, setBusinessName } = useAgents();
+  const [localName, setLocalName] = useState(businessName);
   const [saved, setSaved] = useState(false);
   const [themeTheme, setThemeTheme] = useState("Dark Graphite (Linear/Raycast)");
   const [vectorDbUrl, setVectorDbUrl] = useState("https://engram.handsfree.internal/v1");
+  const [previewLoaderKey, setPreviewLoaderKey] = useState<number | null>(null);
+
+  const handleNameChange = (val: string) => {
+    setLocalName(val);
+    setBusinessName(val);
+  };
 
   const handleSave = () => {
+    setBusinessName(localName);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
 
   return (
     <OSShell>
+      {previewLoaderKey !== null && (
+        <NameWipeLoader
+          key={previewLoaderKey}
+          name={localName || "HANDSFREE"}
+          onComplete={() => setPreviewLoaderKey(null)}
+        />
+      )}
+
       <div className="flex-1 overflow-y-auto p-6 bg-background space-y-6 max-w-4xl">
         <div className="flex items-center justify-between border-b border-border pb-4">
           <div>
@@ -28,7 +49,7 @@ export default function SettingsPage() {
               Handsfree OS Settings
             </h1>
             <p className="text-xs text-muted-foreground font-mono mt-1 uppercase tracking-wider">
-              Configure system preferences, API security tokens, keyboard shortcuts, and dark graphite UI theme.
+              Configure business identity, AI agent security tokens, dark graphite UI theme, and application preferences.
             </p>
           </div>
 
@@ -42,6 +63,39 @@ export default function SettingsPage() {
         </div>
 
         <div className="space-y-6 font-sans text-xs">
+          {/* Business Identity & Loader Animation */}
+          <div className="bg-[color-mix(in_srgb,var(--background)_85%,transparent)] border border-border p-5 space-y-4 backdrop-blur-md">
+            <h3 className="font-medium text-sm text-foreground flex items-center gap-2">
+              <Type className="w-4 h-4 text-accent" />
+              Business Identity & Loader Animation
+            </h3>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider">Displayed Business Name (Oversized Loading Typography)</label>
+                <div className="flex gap-3 mt-1.5">
+                  <input
+                    type="text"
+                    value={localName}
+                    onChange={(e) => handleNameChange(e.target.value)}
+                    placeholder="HANDSFREE"
+                    className="flex-1 bg-background border border-border p-2.5 text-foreground font-mono text-xs focus:outline-none focus:border-accent"
+                  />
+                  <button
+                    onClick={() => setPreviewLoaderKey(Date.now())}
+                    className="px-4 py-2 bg-muted hover:bg-accent hover:text-background border border-border font-mono text-xs text-accent uppercase tracking-wider transition-colors flex items-center gap-1.5"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Preview Loader
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-1.5 font-mono">
+                  This business name is displayed during full-screen letter reveal loading animations across the OS.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* General Section */}
           <div className="bg-[color-mix(in_srgb,var(--background)_85%,transparent)] border border-border p-5 space-y-4 backdrop-blur-md">
             <h3 className="font-medium text-sm text-foreground flex items-center gap-2">
