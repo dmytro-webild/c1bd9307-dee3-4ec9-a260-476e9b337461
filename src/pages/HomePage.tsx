@@ -32,7 +32,7 @@ export default function HomePage() {
           ]}
           primaryButton={{
             text: "Launch Handsfree",
-            href: "#contact"
+            href: "/workspace"
           }}
           introDelay={1.4}
         />
