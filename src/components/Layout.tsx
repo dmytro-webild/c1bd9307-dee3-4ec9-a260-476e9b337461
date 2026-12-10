@@ -1,8 +1,15 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import NavbarDrift from "@/components/navbars/NavbarDrift";
 import FooterDrift from "@/components/sections/footer/FooterDrift";
 
 export default function Layout() {
+  const location = useLocation();
+  const isLandingPage = location.pathname === "/";
+
+  if (!isLandingPage) {
+    return <Outlet />;
+  }
+
   return (
     <div className="relative isolate min-h-svh flex flex-col bg-background text-foreground" data-button="default" data-card="filled" data-pattern="grid">
       <header data-webild-section="Header">
@@ -11,14 +18,10 @@ export default function Layout() {
           navItems={[
             {
               name: "Canvas",
-              href: "#home"
+              href: "/workspace"
             },
             {
               name: "Modules",
-              href: "#model"
-            },
-            {
-              name: "Workflows",
               href: "#services"
             },
             {
@@ -28,7 +31,7 @@ export default function Layout() {
           ]}
           primaryButton={{
             text: "Get Started",
-            href: "#contact"
+            href: "/workspace"
           }}
         />
       </header>
@@ -41,23 +44,15 @@ export default function Layout() {
           note="The personal AI operating system for deep agent orchestration, automated workflows, tasks, and persistent memory."
           columns={[
             {
-              title: "Product",
+              title: "Core AI Modules",
               links: [
-                {
-                  text: "Interactive Canvas",
-                  href: "#home"
-                },
-                {
-                  text: "Core AI Modules",
-                  href: "#model"
-                },
                 {
                   text: "Workflow Engines",
                   href: "#services"
                 },
                 {
                   text: "Security & Architecture",
-                  href: "#faq"
+                  href: "#about"
                 }
               ]
             },
